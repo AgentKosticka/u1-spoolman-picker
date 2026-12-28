@@ -21,6 +21,10 @@ struct.pack_into('<II6Q',b,64+56*5,1,5,off,0x2800000,0x2800000,len(code),len(cod
 struct.pack_into('<Q',b,64+56*3+40,0x2721000-0x647d40)
 (d/'trial').write_bytes(b)
 stock=(d/'gui').read_bytes()
+if '--generate' in sys.argv:
+    changes=[[i,b[i:i+1].hex()] for i,x in enumerate(stock) if x!=b[i]]
+    delta=dict(changes=changes,append=b[len(stock):].hex(),sha256=hashlib.sha256(b).hexdigest())
+    Path('package/files/extension.json').write_text(json.dumps(delta))
 expected=make_image(stock,json.loads(Path('package/files/extension.json').read_text()))
 if b!=expected:raise SystemExit('Compiled GUI differs from the tested image. Check compiler and linker versions.')
 print(hashlib.sha256(b).hexdigest())

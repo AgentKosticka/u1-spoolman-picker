@@ -32,3 +32,7 @@ live_colors = 0x16d1d0;
 overview = 0x2686d10;
 details = 0x12b8e0;
 hidden = 0x611f0;
+
+timer_create_ui = 0x4d5d0;
+timer_delete_ui = 0x4d710;
+close_details = 0x12b890;

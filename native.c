@@ -24,81 +24,73 @@ static P tile(P parent,const char *name,int pos,void(*fn)(P),U id){
 #define DIR "/tmp/u1-picker/"
 struct row {unsigned id,rgb;char title[64];};
 static struct row rows[64];
-static unsigned pick,tool,changed;
-// Same arguments as the stock pencil callback at 0x123240.
-typedef struct { unsigned words[6]; } Colors;
-extern Colors live_colors(unsigned);
-extern char overview[];
-extern void details(unsigned,char*,char*,char*,Colors*,unsigned,double);
+// Stock details stores the zero-based pencil selection at +0x10.
+// Only the GUI thread accesses widgets. The worker performs the network calls.
+extern P timer_create_ui(void (*callback)(P),unsigned,P);
+extern void timer_delete_ui(P),close_details(void);
 extern int hidden(P,int);
-int on_back(P page,int flag){
- int h=hidden(page,flag);
- if(!changed || page!=*(P*)(state+0x238) || (h&255))return h;
- int pending=openfile(DIR "request",0);
- if(pending>=0){closefile(pending);return 1;}
- changed=0;
- char result[9]={0};
- int f=openfile(DIR "status",0);
- if(f<0)return h;
- int n=readfile(f,result,9);closefile(f);
- if(n!=8)return h;
- for(int i=0;i<8;i++)if(result[i]!="Assigned"[i])return h;
- unsigned t=(unsigned char)state[0x10];
- if(t!=tool || t>=4 || !overview[0x20+t])return h;
- Colors c=live_colors(t);
- details(t,overview+0x160+32*t,overview+0xe0+32*t,overview+0x60+32*t,
-         &c,overview[0x50+t],((double*)(overview+0x30))[t]);
- return h;
-}
+static P active_timer,editor;
+static unsigned tool,ticks;
 static void show(P);
-static void result(P event){
- (void)event;
+static void cancel_wait(void){
+ if(active_timer)timer_delete_ui(active_timer);
+ active_timer=0;
+}
+static void failure(const char *msg){
+ clean(list());
+ tile(list(),msg,0,0,0);
+ tile(list(),"Back",1,show,0);
+}
+static int equals(const char *a,const char *b){
+ while(*a && *a==*b){a++;b++;}
+ return *a==*b;
+}
+static void poll_result(P timer){
+ if(timer!=active_timer)return;
+ if(editor!=*(P*)(state+0x250) || !editor || tool!=(unsigned char)state[0x10]){
+  cancel_wait();return;
+ }
+ int pending=openfile(DIR "request",0);
+ if(pending>=0){
+  closefile(pending);
+  if(++ticks<300)return;
+  cancel_wait();failure("Timed out");return;
+ }
+ cancel_wait();
  char msg[64]={0};
  int f=openfile(DIR "status",0);
  int n=f<0?0:readfile(f,msg,63);
- int pending=openfile(DIR "request",0);
- if(pending>=0)closefile(pending);
  if(f>=0)closefile(f);
- clean(list());
- tile(list(),pending>=0?"Checking":n>0?msg:"Unavailable",0,0,0);
- tile(list(),"Refresh",1,result,0);
- tile(list(),"Back",2,show,0);
+ if(n>0 && (equals(msg,"Assigned") || equals(msg,"Already set"))){
+  // Stock back action destroys both details pages without saving the draft.
+  close_details();
+  return;
+ }
+ failure(n>0?msg:"Unavailable");
 }
-static void apply(P event){
- (void)event;
- unsigned req[2]={tool,rows[pick].id};
+int on_back(P page,int flag){
+ if(active_timer && page==*(P*)(state+0x238))return 1;
+ return hidden(page,flag);
+}
+static void choose(P event){
+ U index=getdata(target(event));
+ if(index>=64 || active_timer)return;
+ tool=(unsigned char)state[0x10];
+ editor=*(P*)(state+0x250);
+ if(tool>=4 || !editor){failure("Unknown tool");return;}
+ unsigned req[2]={tool,rows[index].id};
  int f=openfile(DIR "request",1|64|128,0600);
  int n=f<0?0:writefile(f,req,8);
  if(f>=0)closefile(f);
+ if(n!=8){failure("Busy");return;}
  clean(list());
- changed=n==8;
- tile(list(),n==8?"Sent":"Busy",0,0,0);
- tile(list(),"Check result",1,result,0);
-}
-static void confirm(P event){
- tool=getdata(target(event));
- if(tool>=4)return;
- clean(list());
- char msg[]="Use on Tool 1?";
- msg[12]+=tool;
- tile(list(),rows[pick].title,0,0,0);
- tile(list(),msg,1,0,0);
- tile(list(),"Cancel",2,show,0);
- check(tile(list(),"Confirm",3,apply,0),1,1);
-}
-static void choose(P event){
- pick=getdata(target(event));
- if(pick>=64)return;
- clean(list());
- tile(list(),rows[pick].title,0,0,0);
- tile(list(),"Back",1,show,0);
- for(int i=0;i<4;i++){
-  char msg[]="Tool 1";
-  msg[5]+=i; tile(list(),msg,i+2,confirm,i);
- }
+ tile(list(),"Assigning...",0,0,0);
+ ticks=0;
+ active_timer=timer_create_ui(poll_result,100,0);
 }
 static void show(P event){
  (void)event;
+ if(active_timer)return;
  for(int i=0;i<3;i++)check(((P*)(state+0x60))[i],1,0);
  check(tab,1,1);
  clean(list());
@@ -115,9 +107,9 @@ static void show(P event){
   style(dot,normal,0);bg(dot,rows[i].rgb,0);align(dot,0,3,3);
  }
 }
-void restore(P parent){if(tab)check(tab,1,0);clean(parent);}
+void restore(P parent){cancel_wait();if(tab)check(tab,1,0);clean(parent);}
 P install(P parent,P *styles){
- changed=0;
+ cancel_wait();
  normal=styles[0];selected=styles[1];font=styles[2];
  tab=tile(parent,"Spoolman",-1,show,0);
  return *(P*)(state+0x250);

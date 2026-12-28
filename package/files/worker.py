@@ -1,4 +1,4 @@
-"""On-printer worker. Runs only during a temporary trial."""
+"""On-printer worker. Handles manual assignments from the native picker."""
 from pathlib import Path
 import time,struct,os,json,urllib.request as http,urllib.parse as url,re
 from picker import plan
@@ -34,7 +34,7 @@ def state():
     stat=get('printer/objects/query?print_stats&print_task_config'+''.join('&gcode_macro%20T'+str(i) for i in range(4)))['status']
     task=stat['print_task_config']
     if task['extruder_map_table'][:4]!=list(range(4)): raise ValueError('Tool remapped')
-    return dict(tools=[stat[f'gcode_macro T{i}']['spool_id'] for i in range(4)],state=stat['print_stats']['state'],official=task['filament_official'],exists=task['filament_exist'])
+    return dict(colors=task['filament_color_rgba'],tools=[stat[f'gcode_macro T{i}']['spool_id'] for i in range(4)],state=stat['print_stats']['state'],official=task['filament_official'],exists=task['filament_exist'])
 def inventory():
     if not get('server/spoolman/status')['spoolman_connected']:raise ValueError('Disconnected')
     host=get('server/config')['config']['spoolman']['server'].rstrip('/')
@@ -63,8 +63,17 @@ def assign(t,s):
     req=http.Request('http://127.0.0.1:7125/printer/gcode/script',data=url.urlencode(dict(script=script)).encode())
     with http.urlopen(req,timeout=4) as f:
         if json.load(f).get('result')!='ok':return 'Check tool'
-    time.sleep(2)
-    return 'Assigned' if state()['tools'][t]==s else 'Check tool'
+    filament=next(r['filament'] for r in rolls if r['id']==s)
+    color=(filament.get('color_hex') or '')[:6].upper()
+    deadline=time.monotonic()+7
+    while time.monotonic()<deadline:
+        time.sleep(.25)
+        current=state()
+        if current['tools'][t]!=s:continue
+        if color and not filament.get('multi_color_hexes') and current['colors'][t][:6].upper()!=color:continue
+        time.sleep(.35)  # let the stock overview receive its subscription update
+        return 'Assigned'
+    return 'Check tool'
 def main():
     refresh=0
     while True:

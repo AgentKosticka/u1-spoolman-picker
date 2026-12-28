@@ -22,9 +22,10 @@ Publisher fingerprint: <code>3C08 B9BE 917C 6FB8 DECB 2BCA 9D81 010E D4EF B824</
 ## Assign a roll
 
 1. Load the physical roll. On the printer, tap the filament strip and the pencil on an editable tool.
-2. Tap **Type → Spoolman**. Choose the roll by its Spoolman ID.
-3. Choose the destination tool and tap **Confirm**. Check the tool number before confirming. The picker changes tracking and material metadata. It does not physically load filament.
-4. Tap **Check result**. If the request is still processing, tap **Refresh**. After **Assigned**, use the top-left arrow to see the updated details. No extra Save is needed.
+2. Tap **Type → Spoolman**. The tool you opened is the destination.
+3. **Tap a roll to assign it immediately.** The picker waits for the update and returns to Filament automatically. There is no confirmation or extra Save step. If a pick fails, the picker shows the reason.
+
+This changes tracking and material metadata. It does not physically load filament.
 
 | Tool 4 with spool 7 | Tool 4 after restoring spool 5 |
 | --- | --- |
