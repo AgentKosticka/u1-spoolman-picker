@@ -1,0 +1,71 @@
+{
+  "name": "u1-spoolman-picker",
+  "title": "Spoolman Picker",
+  "version": "0.1.2-pre",
+  "author": "AgentKosticka",
+  "description": "Add a Spoolman tab to Filament Details. See colours, remaining grams and tool assignments, then choose a roll for an untagged tool. Requires Spoolman Bridge and the supported U1 firmware build. Uses a reversible GUI mount.",
+  "tagline": "Assign Spoolman rolls from the stock Snapmaker U1 touchscreen.",
+  "category": "filament",
+  "channel": "experiment",
+  "printer_specific": true,
+  "min_daemon_version": "0.12.24",
+  "min_jinni_version": "0.2.0",
+  "provides": [
+    {
+      "service": "u1-spoolman-picker",
+      "exclusive": true
+    }
+  ],
+  "require": [
+    {
+      "service": "spoolman-service",
+      "cardinality": "one"
+    }
+  ],
+  "conflicts": [],
+  "requires": {
+    "capabilities": [
+      "snapmaker-u1"
+    ],
+    "variables": []
+  },
+  "config": [
+    {
+      "key": "PICKER_MODE",
+      "label": "Spoolman tab",
+      "type": "select",
+      "options": [
+        "enabled",
+        "disabled"
+      ],
+      "default": "enabled",
+      "hint": "Requires stock UI and Spoolman Bridge. Change only when idle.",
+      "required": true,
+      "userEditable": true,
+      "scope": "printer"
+    }
+  ],
+  "permissions": [
+    "display-replacement",
+    "restart"
+  ],
+  "install": {
+    "symlinks": [
+      {
+        "from": "files/service.py",
+        "to": "$BESPOK3D/etc/init.d/autostart/s95u1-spoolman-picker"
+      }
+    ],
+    "start": [
+      "$BESPOK3D_PLUGINS/u1-spoolman-picker/files/service.py configure $PICKER_MODE"
+    ]
+  },
+  "stop": [
+    "$BESPOK3D_PLUGINS/u1-spoolman-picker/files/service.py remove"
+  ],
+  "publisher": "3c08b9be917c6fb8decb2bca9d81010ed4efb824",
+  "source": "https://github.com/AgentKosticka/u1-spoolman-picker",
+  "homepage": "https://github.com/AgentKosticka/u1-spoolman-picker",
+  "published_at": "2026-12-28",
+  "updated_at": "2026-12-28"
+}
