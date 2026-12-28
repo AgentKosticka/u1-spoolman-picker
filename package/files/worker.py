@@ -18,10 +18,7 @@ def markers(rolls,tools,records):
             for r in candidate_spools(tag,rolls)[:2]:
                 marks.setdefault(r['id'],f'T{i+1}?')
     return marks
-def catalogue():
-    rolls=inventory()
-    marks=markers(rolls,state()['tools'],tags())
-    return b''.join(row(s,marks.get(s['id'],'')) for s in rolls[:64])
+from catalogue import project
 root=Path('/tmp/u1-picker')
 def publish(name,data):
     temp=root/(name+'.new')
@@ -40,18 +37,6 @@ def inventory():
     host=get('server/config')['config']['spoolman']['server'].rstrip('/')
     with http.urlopen(host+'/api/v1/spool',timeout=4) as f:
         return [s for s in json.load(f) if not s.get('archived') and s.get('remaining_weight')!=0]
-def row(s,mark):
-    f=s['filament']
-    name=(f.get('vendor') or {}).get('name') or 'Generic'
-    grams=s.get('remaining_weight')
-    desc=(f.get('name') or f['material']).replace('PLA ','').replace('SnapSpeed ','')
-    desc=desc.split()[-1]
-    weight='' if grams==None else f' {grams:.0f}g'
-    if mark:
-        name=mark+' '+{'FlashForge':'Flash','Snapmaker':'Snap'}.get(name,name[:5])
-    title=f"{name[:10]} #{s['id']}\n{desc[:9]}{weight}"
-    rgb=(f.get('color_hex') or f.get('multi_color_hexes') or '888888').split(',')[0]
-    return struct.pack('<II64s',s['id'],int(rgb,16),title.encode('ascii','replace'))
 def assign(t,s):
     rolls=inventory()
     data=state()
@@ -74,21 +59,85 @@ def assign(t,s):
         time.sleep(.35)  # let the stock overview receive its subscription update
         return 'Assigned'
     return 'Check tool'
+def gcode(script):
+    request=http.Request('http://127.0.0.1:7125/printer/gcode/script',
+                         data=url.urlencode(dict(script=script)).encode())
+    with http.urlopen(request,timeout=4) as response:
+        if json.load(response).get('result')!='ok':
+            raise RuntimeError('Bridge request failed')
+
+def recovery_targets(data,records):
+    if data['state']!='standby':
+        return []
+    return [t for t in range(4) if not data['tools'][t] and data['exists'][t]
+            and not is_untagged_filament(records.get(str(t)))]
+
+def recover_once(data,records):
+    # Re-read only unresolved tagged channels during startup. Never write tags.
+    uptime=float(Path('/proc/uptime').read_text().split()[0])
+    done=root/'rfid-checked'
+    if done.exists() or not 45<=uptime<=300 or not (root/'enabled').exists():
+        return
+    if data['state']!='standby' or (root/'request').exists():
+        return
+    targets=recovery_targets(data,records)
+    done.touch()
+    if not targets:return
+    previous=get('server/spoolman/status')['spool_id']
+    for t in targets:
+        if (root/'request').exists() or t not in recovery_targets(state(),tags()):break
+        gcode(f'FILAMENT_DT_UPDATE CHANNEL={t}')
+        time.sleep(.8)
+    time.sleep(2)
+    now=state()
+    if (previous and previous in now['tools'] and now['state']=='standby'
+        and not (root/'request').exists() and get('server/spoolman/status')['spool_id']!=previous):
+        gcode('SH_SET_ACTIVE_TOOL TOOL='+str(now['tools'].index(previous)))
+
+def refresh():
+    try:
+        rolls=inventory()
+        data=state()
+        records=tags()
+        try:recover_once(data,records)
+        except Exception as e:print('RFID retry:',type(e).__name__,flush=True)
+        hints=markers(rolls,data['tools'],records)
+        frames=[project(rolls,t,data['tools'],hints,False,'Bridge connected') for t in range(4)]
+        for t,frame in enumerate(frames):
+            publish('cache2-'+str(t),frame)
+            publish('view2-'+str(t),frame)
+    except Exception as exc:
+        print('Inventory refresh:',type(exc).__name__,flush=True)
+        for t in range(4):
+            path=root/('cache2-'+str(t))
+            if path.exists():
+                b=bytearray(path.read_bytes())
+                b[4:8]=struct.pack('<I',1)
+                b[16:48]=b'Offline | cached'.ljust(32,b'\0')
+                publish('view2-'+str(t),b)
+            else:
+                publish('view2-'+str(t),project([],t,[None]*4,{},True,'Offline | no cache'))
+
 def main():
-    refresh=0
+    deadline=0
+    req=root/'request'
     while True:
-        if time.monotonic()>refresh:
-            try:publish('rows',catalogue())
-            except Exception:publish('rows',b'')
-            refresh=time.monotonic()+15
-        req=root/'request'
-        if req.exists() and req.stat().st_size==8:
+        if req.exists():
+            if req.stat().st_size!=8:
+                if time.time()-req.stat().st_mtime>3:
+                    publish('status',b'Incomplete pick')
+                    req.unlink(missing_ok=True)
+                time.sleep(.1)
+                continue
             publish('status',b'Checking')
             try:msg=assign(*struct.unpack('<II',req.read_bytes()))
-            except ValueError as e:msg=str(e)[:16]
-            except Exception:msg='Check tool'
+            except ValueError as exc:msg=str(exc)[:16]
+            except Exception:msg='Check connection'
             publish('status',msg.encode('ascii','replace'))
             req.unlink()
-            refresh=0
-        time.sleep(.2)
+            deadline=0
+        if time.monotonic()>=deadline:
+            refresh()
+            deadline=time.monotonic()+12
+        time.sleep(.15)
 if __name__=='__main__':main()

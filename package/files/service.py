@@ -64,6 +64,14 @@ def rollback():
 def helix():
     mode=BASE/'var/lib/helixscreen-ui/screen-ui'
     return mode.exists() and mode.read_text().strip()!='snapmaker'
+FAILURES=BASE/'var/lib/u1-spoolman-picker-crashes'
+def crashes():
+    try:return int(FAILURES.read_text())
+    except (OSError,ValueError):return 0
+def record_crash():
+    count=crashes()+1
+    FAILURES.write_text(str(count))
+    note('disabled: GUI exited; stock restored (failure %d)'%count)
 def supervise():
     with (RUN/'lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -78,7 +86,7 @@ def supervise():
             if not original:
                 return note('inactive: printer busy or unexpected GUI')
             if (RUN/'stop').exists():return
-            for name in ['rows','request','status','enabled']:
+            for name in ['rows','request','status','enabled',*(f'view{i}' for i in range(4)),*(f'cache{i}' for i in range(4))]:
                 (RUN/name).unlink(missing_ok=True)
             data=make_image(stock,json.loads((HERE/'extension.json').read_text()))
             tmp=RUN/'image.new'
@@ -105,7 +113,7 @@ def supervise():
                         note('active')
                     elif time.monotonic()>deadline:return note('disabled: startup timeout')
                 elif ids!=[current] or not same(exe(current),IMAGE):
-                    return note('disabled: GUI exited or restarted')
+                    return record_crash()
                 time.sleep(.75)
             note('disabled')
         except Exception as e:
@@ -131,6 +139,7 @@ def stop():
     note('disabled')
 def start():
     if running():return
+    if crashes()>=2:return note('disabled: repeated GUI exits; disable then enable to reset')
     if not MODE.is_file() or json.loads(MODE.read_text()).get('PICKER_MODE')!='enabled':
         return note('disabled')
     if mounted() or helix():return note('inactive: other display')
@@ -157,6 +166,7 @@ def main(args):
         elif args in (['stop'],['configure','disabled'],['remove']):
             if args!=['stop'] and same(GUI,IMAGE) and not idle():raise RuntimeError('printer busy')
             stop()
+            if args!=['stop']:FAILURES.unlink(missing_ok=True)
         else:raise ValueError(args)
 if __name__=='__main__':main(sys.argv[1:])
 

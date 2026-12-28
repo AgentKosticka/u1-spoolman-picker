@@ -1,7 +1,7 @@
 {
   "name": "u1-spoolman-picker",
   "title": "Spoolman Picker",
-  "version": "0.1.2-pre.1",
+  "version": "0.2.0-pre",
   "author": "AgentKosticka",
   "description": "Add a Spoolman tab to Filament Details. See colours, remaining grams and tool assignments, then choose a roll for an untagged tool. Requires Spoolman Bridge and the supported U1 firmware build. Uses a reversible GUI mount.",
   "tagline": "Assign Spoolman rolls from the stock Snapmaker U1 touchscreen.",
